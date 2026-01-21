@@ -1,0 +1,973 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Velocity | RSVP Reader</title>
+    <meta name="description" content="High-performance minimalist speed reading utility.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <!-- Updated Font Imports -->
+    <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;700&family=Lexend+Deca:wght@300;400;600&family=Lora:ital,wght@0,400;0,600;1,400&family=Merriweather:ital,wght@0,300;0,400;0,700;1,400&display=swap" rel="stylesheet">
+    
+    <!-- PWA Manifest -->
+    <link rel="manifest" href="data:application/json;base64,eyJuYW1lIjoiVmVsb2NpdHkiLCJzaG9ydF9uYW1lIjoiVmVsb2NpdHkiLCJzdGFydF91cmwiOiIvIiwiZGlzcGxheSI6InN0YW5kYWxvbmUiLCJiYWNrZ3JvdW5kX2NvbG9yIjoiIzBhMGEwYSIsInRoZW1lX2NvbG9yIjoiIzRlY2NhMyIsImljb25zIjpbXX0=">
+
+    <style>
+        /* --- 1. Variables & Reset --- */
+        :root {
+            /* Defaults (will be overridden by themes) */
+            --bg: #0a0a0a;
+            --surface: #121212;
+            --glass: rgba(22, 33, 62, 0.6);
+            --border: rgba(255, 255, 255, 0.08);
+            --text-main: #e5e5e5;
+            --text-muted: #888888;
+            --accent: #4ecca3;
+            --accent-glow: rgba(78, 204, 163, 0.4);
+            --danger: #ff5f57;
+            
+            --font-ui: 'Inter', sans-serif;
+            --font-reader: 'Inter', sans-serif; /* Default Reader Font */
+            
+            --ease-out-quart: cubic-bezier(0.165, 0.84, 0.44, 1);
+        }
+
+        /* --- THEMES --- */
+        
+        /* Deep Space (Default) */
+        [data-theme="deep-space"] {
+            --bg: #0a0a0a;
+            --surface: #121212;
+            --glass: rgba(22, 33, 62, 0.6);
+            --text-main: #e5e5e5;
+            --accent: #4ecca3;
+            --accent-glow: rgba(78, 204, 163, 0.4);
+        }
+
+        /* Soft Obsidian */
+        [data-theme="soft-obsidian"] {
+            --bg: #18181b;
+            --surface: #27272a;
+            --glass: rgba(39, 39, 42, 0.6);
+            --text-main: #d4d4d8;
+            --accent: #a855f7;
+            --accent-glow: rgba(168, 85, 247, 0.4);
+        }
+
+        /* Paper (Sepia) */
+        [data-theme="paper"] {
+            --bg: #f4ecd8;
+            --surface: #e6dec8;
+            --glass: rgba(230, 222, 200, 0.6);
+            --border: rgba(67, 52, 34, 0.1);
+            --text-main: #433422;
+            --text-muted: #8c7b66;
+            --accent: #d97706;
+            --accent-glow: rgba(217, 119, 6, 0.3);
+        }
+
+        /* Nord (Arctic) */
+        [data-theme="nord"] {
+            --bg: #2e3440;
+            --surface: #3b4252;
+            --glass: rgba(59, 66, 82, 0.6);
+            --text-main: #eceff4;
+            --accent: #88c0d0;
+            --accent-glow: rgba(136, 192, 208, 0.4);
+        }
+
+        /* Red Shift */
+        [data-theme="red-shift"] {
+            --bg: #000000;
+            --surface: #110000;
+            --glass: rgba(50, 0, 0, 0.3);
+            --border: #330000;
+            --text-main: #ff4444;
+            --text-muted: #880000;
+            --accent: #ff0000;
+            --accent-glow: rgba(255, 0, 0, 0.5);
+        }
+
+        /* --- FONTS --- */
+        [data-font="inter"] { --font-reader: 'Inter', sans-serif; }
+        [data-font="lexend"] { --font-reader: 'Lexend Deca', sans-serif; }
+        [data-font="lora"] { --font-reader: 'Lora', serif; }
+        [data-font="atkinson"] { --font-reader: 'Atkinson Hyperlegible', sans-serif; }
+        [data-font="mono"] { --font-reader: 'JetBrains Mono', monospace; }
+
+
+        * { box-sizing: border-box; margin: 0; padding: 0; -webkit-font-smoothing: antialiased; }
+        
+        body {
+            background-color: var(--bg);
+            color: var(--text-main);
+            font-family: var(--font-ui);
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            transition: background 0.5s ease, color 0.5s ease;
+        }
+
+        /* Ambient Background */
+        .ambient-glow {
+            position: absolute;
+            width: 60vw;
+            height: 60vw;
+            background: radial-gradient(circle, var(--accent-glow) 0%, transparent 70%);
+            opacity: 0.15;
+            filter: blur(80px);
+            z-index: 0;
+            top: -20%;
+            left: -10%;
+            transition: background 0.5s ease;
+        }
+
+        /* --- 2. Layout & Containers --- */
+        #app {
+            position: relative;
+            z-index: 1;
+            width: 100%;
+            height: 100%;
+            max-width: 1400px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* View State Management */
+        .view {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            transition: opacity 0.4s var(--ease-out-quart), transform 0.4s var(--ease-out-quart);
+            display: flex;
+            flex-direction: column;
+            padding: 2rem;
+        }
+
+        .view.hidden {
+            opacity: 0;
+            pointer-events: none;
+            transform: scale(0.98);
+        }
+
+        /* --- 3. Edit Mode UI --- */
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1.5rem;
+        }
+
+        .brand { font-weight: 600; font-size: 1.2rem; letter-spacing: -0.02em; display: flex; align-items: center; gap: 0.5rem; }
+        .brand span { color: var(--accent); }
+
+        .btn-icon {
+            background: transparent; border: none; color: var(--text-muted);
+            cursor: pointer; padding: 0.5rem; border-radius: 50%;
+            transition: all 0.2s;
+        }
+        .btn-icon:hover { background: var(--border); color: var(--text-main); }
+
+        .input-area {
+            flex: 1;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 1.5rem;
+            color: var(--text-main);
+            font-family: var(--font-reader);
+            font-size: 1.1rem;
+            line-height: 1.6;
+            resize: none;
+            outline: none;
+            box-shadow: 0 10px 30px -10px rgba(0,0,0,0.5);
+            transition: border-color 0.3s, background-color 0.5s, color 0.5s;
+        }
+        .input-area:focus { border-color: var(--accent); }
+
+        /* Controls Layout */
+        .controls-bar {
+            margin-top: 1.5rem;
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+        }
+
+        .setting-group {
+            display: flex; align-items: center; justify-content: space-between; gap: 0.8rem;
+            background: var(--glass); backdrop-filter: blur(10px);
+            padding: 0.8rem 1.2rem; border-radius: 12px;
+            border: 1px solid var(--border);
+        }
+
+        label { font-size: 0.75rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
+
+        /* Custom Select */
+        select.custom-select {
+            appearance: none;
+            background: transparent;
+            border: none;
+            color: var(--text-main);
+            font-family: var(--font-ui);
+            font-size: 0.9rem;
+            cursor: pointer;
+            text-align: right;
+            outline: none;
+        }
+        select.custom-select option {
+            background: var(--surface);
+            color: var(--text-main);
+        }
+
+        input[type="range"] {
+            -webkit-appearance: none; background: transparent; width: 100px;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none; height: 16px; width: 16px;
+            border-radius: 50%; background: var(--accent);
+            cursor: pointer; margin-top: -6px;
+            box-shadow: 0 0 10px var(--accent-glow);
+        }
+        input[type="range"]::-webkit-slider-runnable-track {
+            width: 100%; height: 4px; background: var(--border); border-radius: 2px;
+        }
+
+        .btn-primary {
+            background: var(--accent); color: #000; border: none;
+            padding: 1rem 2rem; border-radius: 50px;
+            font-weight: 600; font-family: var(--font-ui);
+            cursor: pointer; width: 100%;
+            transition: transform 0.2s, box-shadow 0.2s;
+            margin-top: 1rem;
+        }
+        .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 5px 20px var(--accent-glow); }
+
+        /* --- 4. Focus Mode (RSVP Reader) --- */
+        #focus-view {
+            justify-content: center;
+            align-items: center;
+        }
+
+        .rsvp-container {
+            width: 100%;
+            max-width: 800px;
+            height: 200px;
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+        }
+
+        /* TRUE ORP CENTERING (Fixed Pivot)
+           Mechanism: CSS Grid 1fr | auto | 1fr
+           Logic: The center track (auto) wraps the pivot letter.
+           The left and right tracks (1fr) share remaining space equally,
+           mathematically locking the pivot to the exact geometric center. */
+        .word-display {
+            font-family: var(--font-reader);
+            font-size: clamp(3rem, 6vw, 4.5rem);
+            font-weight: 400;
+            color: var(--text-main);
+            width: 100%;
+            display: grid;
+            grid-template-columns: 1fr auto 1fr; /* The Fixed Pivot Core */
+            align-items: baseline;
+            white-space: nowrap;
+            will-change: transform, opacity;
+            line-height: 1;
+        }
+
+        .word-left { 
+            text-align: right; 
+            color: var(--text-main); 
+            /* Ensures text flows "inwards" towards the pivot visually, 
+               which creates the "outwards" flow from the center */
+        }
+        
+        .word-pivot { 
+            color: var(--accent); 
+            width: auto; 
+            min-width: 1ch; /* Prevent collapse on narrow letters like 'i' */
+            text-align: center;
+            font-weight: 700;
+            position: relative;
+        }
+        
+        /* Reticles */
+        .word-pivot::before, .word-pivot::after {
+            content: ''; position: absolute; left: 50%; transform: translateX(-50%);
+            width: 2px; height: 10px; background: var(--border); opacity: 0.5;
+        }
+        .word-pivot::before { top: -20px; }
+        .word-pivot::after { bottom: -20px; }
+
+        .word-right { 
+            text-align: left; 
+            color: var(--text-main); 
+        }
+
+        .word-display.filler { opacity: 0.5; font-size: 0.9em; }
+        
+        /* Animation: Smooth for low WPM */
+        .animate-smooth .word-display {
+            animation: slideUp 0.15s cubic-bezier(0.2, 0.8, 0.2, 1);
+        }
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* Reader Controls (Bottom) */
+        .reader-hud {
+            position: absolute; bottom: 3rem; left: 50%; transform: translateX(-50%);
+            display: flex; flex-direction: column; gap: 1.5rem; align-items: center;
+            width: 90%; max-width: 500px;
+        }
+
+        /* New Meta Info Styles */
+        .meta-info {
+            display: flex; justify-content: space-between; width: 100%;
+            font-size: 0.8rem; color: var(--text-muted); font-family: var(--font-ui); font-weight: 500;
+        }
+
+        .progress-track {
+            width: 100%; height: 4px; background: var(--border); border-radius: 2px; overflow: hidden;
+        }
+        .progress-fill {
+            height: 100%; background: var(--accent); width: 0%;
+            transition: width 0.1s linear;
+            box-shadow: 0 0 10px var(--accent-glow);
+        }
+
+        /* Updated gap for 5 buttons */
+        .hud-buttons { display: flex; gap: 1rem; align-items: center; }
+        
+        .btn-hud {
+            background: rgba(255,255,255,0.05); border: 1px solid var(--border);
+            color: var(--text-main); width: 50px; height: 50px; border-radius: 50%;
+            display: flex; justify-content: center; align-items: center; cursor: pointer;
+            transition: all 0.2s;
+        }
+        .btn-hud:hover { background: var(--accent); color: #000; border-color: var(--accent); }
+        .btn-hud svg { width: 20px; height: 20px; fill: currentColor; }
+
+        /* --- 5. Modal --- */
+        .modal-overlay {
+            position: fixed; inset: 0; background: rgba(0,0,0,0.6); backdrop-filter: blur(8px);
+            z-index: 100; display: flex; justify-content: center; align-items: center;
+            opacity: 0; pointer-events: none; transition: opacity 0.3s;
+        }
+        .modal-overlay.active { opacity: 1; pointer-events: all; }
+        
+        .modal-card {
+            background: var(--surface); border: 1px solid var(--border);
+            padding: 2.5rem; border-radius: 16px; max-width: 500px; width: 90%;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.6);
+            transform: translateY(20px); transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+        .modal-overlay.active .modal-card { transform: translateY(0); }
+        .modal-card h2 { color: var(--accent); margin-bottom: 1rem; font-size: 1.5rem; }
+        .modal-card p { line-height: 1.6; color: var(--text-muted); margin-bottom: 1.5rem; }
+        .modal-card strong { color: var(--text-main); }
+
+        /* Outline Styles */
+        .outline-list {
+            margin-top: 1rem;
+            flex: 1;
+            overflow-y: auto;
+            border-top: 1px solid var(--border);
+            padding-top: 1rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            max-height: 300px; /* Constrain height on large screens */
+        }
+        
+        .outline-item {
+            padding: 0.6rem 1rem;
+            border-radius: 8px;
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            cursor: pointer;
+            transition: all 0.2s;
+            border: 1px solid transparent;
+            display: flex;
+            justify-content: space-between;
+        }
+        
+        .outline-item:hover {
+            background: rgba(255,255,255,0.03);
+            color: var(--text-main);
+            border-color: var(--border);
+        }
+        
+        .outline-item span.time { font-family: monospace; opacity: 0.5; }
+
+        /* Desktop Split Layout */
+        @media (min-width: 768px) {
+            #edit-view {
+                flex-direction: row; gap: 3rem;
+            }
+            .input-area { height: auto; }
+            .sidebar { width: 320px; display: flex; flex-direction: column; justify-content: flex-start; height: 100%; flex-shrink: 0; }
+            .outline-list { max-height: 100%; } /* Fill remaining height */
+        }
+    </style>
+</head>
+<body data-theme="deep-space" data-font="inter">
+
+    <!-- Background Ambience -->
+    <div class="ambient-glow"></div>
+
+    <div id="app">
+        
+        <!-- EDIT MODE -->
+        <section id="edit-view" class="view">
+            <div class="sidebar">
+                <div class="header">
+                    <div class="brand">
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" stroke="var(--accent)"/>
+                        </svg>
+                        Velocity
+                    </div>
+                    <div>
+                        <button class="btn-icon" id="btn-info" title="How it works">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="controls-bar">
+                    <!-- Speed -->
+                    <div class="setting-group">
+                        <label>Speed</label>
+                        <div style="display:flex; align-items:center; gap:10px;">
+                            <input type="range" id="wpm-slider" min="200" max="1000" step="50" value="350">
+                            <span id="wpm-display" style="font-family:var(--font-ui); font-weight:600; min-width:3ch;">350</span>
+                        </div>
+                    </div>
+                    
+                    <!-- Font Selector -->
+                    <div class="setting-group">
+                        <label>Typeface</label>
+                        <select id="font-select" class="custom-select">
+                            <option value="inter">System UI</option>
+                            <option value="lexend">Speed Focus</option>
+                            <option value="lora">Classic Serif</option>
+                            <option value="atkinson">Accessible</option>
+                            <option value="mono">Tech Mono</option>
+                        </select>
+                    </div>
+
+                    <!-- Theme Selector -->
+                    <div class="setting-group">
+                        <label>Theme</label>
+                        <select id="theme-select" class="custom-select">
+                            <option value="deep-space">Deep Space</option>
+                            <option value="soft-obsidian">Soft Obsidian</option>
+                            <option value="paper">Paper (Sepia)</option>
+                            <option value="nord">Nord Arctic</option>
+                            <option value="red-shift">Red Shift</option>
+                        </select>
+                    </div>
+
+                    <button id="btn-start" class="btn-primary">Start Reading</button>
+                </div>
+
+                <!-- Dynamic Outline Container -->
+                <div id="outline-list" class="outline-list">
+                    <!-- Outline items generated by JS -->
+                </div>
+            </div>
+
+            <textarea id="text-input" class="input-area" placeholder="Paste your text here to begin speed reading..."></textarea>
+        </section>
+
+        <!-- FOCUS MODE -->
+        <section id="focus-view" class="view hidden">
+            <!-- RSVP Container -->
+            <div class="rsvp-container" id="rsvp-stage">
+                <div class="word-display" id="word-render">
+                    <span class="word-left">Rea</span>
+                    <span class="word-pivot">d</span>
+                    <span class="word-right">y</span>
+                </div>
+            </div>
+
+            <!-- HUD -->
+            <div class="reader-hud">
+                <!-- Updated Meta Info Section -->
+                <div class="meta-info">
+                    <span id="time-remaining">0m 0s left</span>
+                    <span id="progress-text">0%</span>
+                </div>
+
+                <div class="progress-track">
+                    <div class="progress-fill" id="progress-bar"></div>
+                </div>
+                
+                <div class="hud-buttons">
+                    <!-- Precision Navigation -->
+                    <button class="btn-hud" id="btn-restart" title="Restart (Index 0)">
+                        <svg viewBox="0 0 24 24"><polygon points="11 19 2 12 11 5 11 19"/><line x1="22" y1="19" x2="22" y2="5"/></svg>
+                    </button>
+                    
+                    <button class="btn-hud" id="btn-prev-section" title="Previous Section">
+                        <svg viewBox="0 0 24 24"><polygon points="11 19 2 12 11 5 11 19"/><polygon points="22 19 13 12 22 5 22 19"/></svg>
+                    </button>
+
+                    <button class="btn-hud" id="btn-prev-sentence" title="Previous Sentence">
+                        <svg viewBox="0 0 24 24"><path d="M9 14v-4h-3l4-4 4 4h-3v4h-2zm-6 3h18v2h-18v-2z" transform="rotate(-90 12 12)"/></svg>
+                    </button>
+
+                    <button class="btn-hud" id="btn-toggle-play" style="width: 64px; height: 64px; background: var(--text-main); color: var(--bg);">
+                        <svg id="icon-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+                        <svg id="icon-play" viewBox="0 0 24 24" style="display:none;"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                    </button>
+
+                    <button class="btn-hud" id="btn-stop" title="Exit Reader">
+                        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/></svg>
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- MODAL -->
+        <div class="modal-overlay" id="info-modal">
+            <div class="modal-card">
+                <h2>Why Velocity?</h2>
+                <p>Normal reading wastes time moving your eyes (saccades). This app uses <strong>RSVP</strong> (Rapid Serial Visual Presentation).</p>
+                <p>By shooting words to the exact same spot—the <strong>Optimal Recognition Point</strong> (highlighted)—we eliminate eye fatigue and double your speed.</p>
+                <div style="text-align: right;">
+                    <button class="btn-primary" id="btn-close-modal" style="padding: 0.5rem 1.5rem; font-size: 0.9rem;">Got it</button>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        /**
+         * VELOCITY ENGINE
+         * Single-file architecture for minimalist performance.
+         */
+
+        // --- State ---
+        const state = {
+            words: [],
+            outline: [], // { label, index }
+            currentIndex: 0,
+            wpm: 350,
+            isPlaying: false,
+            lastFrameTime: 0,
+            accumulatedTime: 0
+        };
+
+        const elements = {
+            app: document.getElementById('app'),
+            editView: document.getElementById('edit-view'),
+            focusView: document.getElementById('focus-view'),
+            textInput: document.getElementById('text-input'),
+            wpmSlider: document.getElementById('wpm-slider'),
+            wpmDisplay: document.getElementById('wpm-display'),
+            fontSelect: document.getElementById('font-select'),
+            themeSelect: document.getElementById('theme-select'),
+            startBtn: document.getElementById('btn-start'),
+            // Navigation Elements
+            restartBtn: document.getElementById('btn-restart'),
+            prevSectionBtn: document.getElementById('btn-prev-section'),
+            prevSentenceBtn: document.getElementById('btn-prev-sentence'),
+            
+            stopBtn: document.getElementById('btn-stop'),
+            toggleBtn: document.getElementById('btn-toggle-play'),
+            wordRender: document.getElementById('word-render'),
+            rsvpStage: document.getElementById('rsvp-stage'),
+            progressBar: document.getElementById('progress-bar'),
+            progressText: document.getElementById('progress-text'),
+            timeRemaining: document.getElementById('time-remaining'), // Added
+            infoBtn: document.getElementById('btn-info'),
+            outlineList: document.getElementById('outline-list'),
+            modal: document.getElementById('info-modal'),
+            closeModal: document.getElementById('btn-close-modal'),
+            iconPlay: document.getElementById('icon-play'),
+            iconPause: document.getElementById('icon-pause')
+        };
+
+        // --- Logic: Text Parser & Outline Generator ---
+        // Filler words for visual dimming (common english glue words)
+        const fillerWords = new Set(['the', 'be', 'to', 'of', 'and', 'a', 'in', 'that', 'have', 'it', 'for', 'not', 'on', 'with', 'as', 'do', 'at']);
+        const timestampRegex = /\[?\d{1,2}:\d{2}(:\d{2})?\]?/;
+        const chapterRegex = /^(chapter|part|section)\s+\d+/i;
+
+        function parseText(rawText) {
+            state.words = [];
+            state.outline = [];
+            let globalWordIndex = 0;
+
+            // Split into lines first to detect structure
+            const lines = rawText.split('\n');
+
+            lines.forEach(line => {
+                const trimmedLine = line.trim();
+                if (!trimmedLine) return;
+
+                // 1. Structure Detection (Dynamic Outline)
+                // Check for "Chapter X" or ALL CAPS lines (at least 4 chars, no lowercase)
+                const isChapter = chapterRegex.test(trimmedLine);
+                const isAllCaps = /^[^a-z]{4,}$/.test(trimmedLine) && /[A-Z]/.test(trimmedLine);
+
+                if (isChapter || isAllCaps) {
+                    state.outline.push({
+                        label: trimmedLine.substring(0, 30) + (trimmedLine.length > 30 ? '...' : ''),
+                        index: globalWordIndex,
+                        type: 'header'
+                    });
+                }
+
+                // Split line into tokens for word processing
+                const tokens = trimmedLine.split(/\s+/);
+
+                tokens.forEach(token => {
+                    // 2. Intelligent Cleaning (Timestamps)
+                    // If it's a timestamp, add as jump point but DO NOT add to word stream
+                    if (timestampRegex.test(token)) {
+                        state.outline.push({
+                            label: token.replace(/[\[\]]/g, ''), // Clean brackets
+                            index: globalWordIndex,
+                            type: 'timestamp'
+                        });
+                        return; // Skip adding this token to reading stream
+                    }
+
+                    // Standard Word Processing
+                    const cleanWord = token.replace(/[^a-zA-Z0-9\.,;?!'"]/g, "");
+                    if(!cleanWord) return;
+
+                    // Punctuation Detection
+                    const hasComma = token.includes(',') || token.includes(';');
+                    const hasFullStop = token.includes('.') || token.includes('?') || token.includes('!');
+                    
+                    // True ORP (Optimal Recognition Point) Calculation
+                    // Pivot is slightly left of visual center for faster recognition
+                    const len = cleanWord.length;
+                    let pivot = 1;
+                    
+                    if(len === 1) pivot = 0;
+                    else if(len >= 2 && len <= 5) pivot = 1; // "and", "that" -> index 1
+                    else if(len >= 6 && len <= 9) pivot = 2; // "reader" -> index 2
+                    else if(len >= 10 && len <= 13) pivot = 3; // "characters" -> index 3
+                    else pivot = 4; // Very long words
+
+                    state.words.push({
+                        full: cleanWord,
+                        left: cleanWord.substring(0, pivot),
+                        pivot: cleanWord[pivot],
+                        right: cleanWord.substring(pivot + 1),
+                        delayMod: hasFullStop ? 3.0 : (hasComma ? 2.0 : 1.0),
+                        isFiller: fillerWords.has(cleanWord.toLowerCase()) && !hasFullStop
+                    });
+
+                    globalWordIndex++;
+                });
+            });
+
+            renderOutline();
+        }
+
+        function renderOutline() {
+            elements.outlineList.innerHTML = '';
+            if (state.outline.length === 0) return;
+
+            state.outline.forEach(item => {
+                const div = document.createElement('div');
+                div.className = 'outline-item';
+                div.innerHTML = `<span>${item.label}</span>`;
+                
+                div.onclick = () => {
+                    startReader(item.index);
+                };
+                
+                elements.outlineList.appendChild(div);
+            });
+        }
+
+        // --- Logic: Navigation ---
+        
+        function restartReader() {
+            state.currentIndex = 0;
+            state.accumulatedTime = 0;
+            updateUI();
+            if(!state.isPlaying) togglePlay(true);
+        }
+
+        // Jump to closest Outline Anchor strictly before current index
+        function prevSection() {
+            // Find outline items with index < current
+            const candidates = state.outline.filter(item => item.index < state.currentIndex);
+            
+            if (candidates.length > 0) {
+                // Get the one with the highest index (closest previous)
+                const target = candidates.reduce((prev, current) => (prev.index > current.index) ? prev : current);
+                state.currentIndex = target.index;
+            } else {
+                // No previous section found, reset to start
+                state.currentIndex = 0;
+            }
+            
+            // Visual feedback
+            pulseUI();
+            updateUI();
+        }
+
+        // Scan backwards for sentence-ending punctuation
+        function prevSentence() {
+            // Start scanning from 2 words back to avoid getting stuck on the immediate boundary if we just finished a sentence
+            let i = state.currentIndex - 2;
+            
+            while (i > 0) {
+                const word = state.words[i];
+                // Check if this word ends with sentence punctuation
+                // If words[i] has punctuation, it means words[i+1] is the start of the next sentence.
+                if (/[.?!]$/.test(word.full)) {
+                    state.currentIndex = i + 1; // Start of the *this* sentence
+                    pulseUI();
+                    updateUI();
+                    return;
+                }
+                i--;
+            }
+            
+            // If loop finishes without finding punctuation, we are at the first sentence
+            state.currentIndex = 0;
+            pulseUI();
+            updateUI();
+        }
+
+        function pulseUI() {
+             elements.rsvpStage.style.transform = 'translateX(-10px)';
+             setTimeout(() => elements.rsvpStage.style.transform = 'translateX(0)', 100);
+        }
+
+        // --- Logic: Real-Time Calc ---
+        function updateTimeRemaining() {
+            const wordsLeft = state.words.length - state.currentIndex;
+            
+            if (wordsLeft <= 0) {
+                elements.timeRemaining.innerText = "Finished";
+                return;
+            }
+            
+            // words / (words/min) = minutes
+            const totalMinutes = wordsLeft / state.wpm;
+            const minutes = Math.floor(totalMinutes);
+            // Remainder minutes * 60 = seconds
+            const seconds = Math.floor((totalMinutes - minutes) * 60);
+            
+            elements.timeRemaining.innerText = `${minutes}m ${seconds}s left`;
+        }
+
+        // --- Logic: Rendering ---
+        function updateUI() {
+            if (state.currentIndex >= state.words.length) {
+                stopReader();
+                return;
+            }
+
+            const wordObj = state.words[state.currentIndex];
+            
+            // Render HTML
+            elements.wordRender.innerHTML = `
+                <span class="word-left">${wordObj.left}</span>
+                <span class="word-pivot">${wordObj.pivot}</span>
+                <span class="word-right">${wordObj.right}</span>
+            `;
+
+            // Filler word dimming logic
+            if (wordObj.isFiller) elements.wordRender.classList.add('filler');
+            else elements.wordRender.classList.remove('filler');
+
+            // Animation Logic
+            // If WPM < 400, we add smooth slide up. If > 400, remove for instant snap.
+            if(state.wpm < 400) {
+                 // Trigger reflow for animation restart
+                elements.rsvpStage.classList.remove('animate-smooth');
+                void elements.rsvpStage.offsetWidth; 
+                elements.rsvpStage.classList.add('animate-smooth');
+            } else {
+                elements.rsvpStage.classList.remove('animate-smooth');
+            }
+
+            // Progress
+            const pct = Math.floor(((state.currentIndex + 1) / state.words.length) * 100);
+            elements.progressBar.style.width = `${pct}%`;
+            elements.progressText.innerText = `${pct}%`;
+            
+            // Update Time Estimation
+            updateTimeRemaining();
+        }
+
+        // --- Logic: Game Loop ---
+        function loop(timestamp) {
+            if (!state.isPlaying) {
+                state.lastFrameTime = 0; // Reset
+                return;
+            }
+
+            if (!state.lastFrameTime) state.lastFrameTime = timestamp;
+            const dt = timestamp - state.lastFrameTime;
+            state.lastFrameTime = timestamp;
+
+            // Base Speed (ms per word) = 60000 / WPM
+            const baseDelay = 60000 / state.wpm;
+            
+            // Current Word Multiplier (Punctuation pauses)
+            const currentWord = state.words[state.currentIndex];
+            const currentDelay = baseDelay * (currentWord ? currentWord.delayMod : 1);
+
+            state.accumulatedTime += dt;
+
+            if (state.accumulatedTime >= currentDelay) {
+                state.accumulatedTime = 0;
+                state.currentIndex++;
+                updateUI();
+            }
+
+            requestAnimationFrame(loop);
+        }
+
+        // --- View Controllers ---
+        function startReader(startIndex = 0) {
+            const text = elements.textInput.value;
+            
+            // If starting from 0, re-parse to catch edits. 
+            // If jumping from outline (startIndex > 0), assume text hasn't changed radically.
+            if (state.words.length === 0 || startIndex === 0) {
+                 if (!text.trim()) {
+                    elements.textInput.style.borderColor = 'var(--danger)';
+                    setTimeout(() => elements.textInput.style.borderColor = 'var(--border)', 1000);
+                    return;
+                }
+                parseText(text);
+            }
+
+            state.currentIndex = startIndex;
+            
+            // Switch Views
+            elements.editView.classList.add('hidden');
+            elements.focusView.classList.remove('hidden');
+            
+            togglePlay(true);
+        }
+
+        function stopReader() {
+            togglePlay(false);
+            elements.focusView.classList.add('hidden');
+            elements.editView.classList.remove('hidden');
+        }
+
+        function togglePlay(forceState) {
+            if (typeof forceState !== 'undefined') state.isPlaying = forceState;
+            else state.isPlaying = !state.isPlaying;
+
+            // UI Icons
+            if (state.isPlaying) {
+                elements.iconPlay.style.display = 'none';
+                elements.iconPause.style.display = 'block';
+                state.lastFrameTime = 0; // Reset timer prevents jump
+                requestAnimationFrame(loop);
+            } else {
+                elements.iconPlay.style.display = 'block';
+                elements.iconPause.style.display = 'none';
+            }
+        }
+
+        // --- Event Listeners ---
+        
+        // WPM Slider
+        elements.wpmSlider.addEventListener('input', (e) => {
+            state.wpm = parseInt(e.target.value);
+            elements.wpmDisplay.textContent = state.wpm;
+            
+            // Instant time calculation feedback while dragging
+            if(state.words.length > 0) {
+                updateTimeRemaining();
+            }
+        });
+
+        // Visuals Selectors
+        elements.fontSelect.addEventListener('change', (e) => {
+            document.body.setAttribute('data-font', e.target.value);
+        });
+
+        elements.themeSelect.addEventListener('change', (e) => {
+            document.body.setAttribute('data-theme', e.target.value);
+        });
+
+        // Modal
+        elements.infoBtn.addEventListener('click', () => elements.modal.classList.add('active'));
+        elements.closeModal.addEventListener('click', () => elements.modal.classList.remove('active'));
+        elements.modal.addEventListener('click', (e) => {
+            if(e.target === elements.modal) elements.modal.classList.remove('active');
+        });
+
+        // Controls
+        elements.startBtn.addEventListener('click', () => startReader(0));
+        
+        // New Precision Controls
+        elements.restartBtn.addEventListener('click', restartReader);
+        elements.prevSectionBtn.addEventListener('click', prevSection);
+        elements.prevSentenceBtn.addEventListener('click', prevSentence);
+        
+        elements.stopBtn.addEventListener('click', stopReader);
+        elements.toggleBtn.addEventListener('click', () => togglePlay());
+
+        // Keyboard Shortcuts
+        document.addEventListener('keydown', (e) => {
+            if (elements.focusView.classList.contains('hidden')) return; // Only in Focus Mode
+            if (e.code === 'Space') {
+                e.preventDefault();
+                togglePlay();
+            }
+            if (e.code === 'Escape') stopReader();
+            
+            // Arrow Keys Mapped to Precision Nav
+            if (e.code === 'ArrowLeft') {
+                // Left Arrow = Previous Sentence (Most common need)
+                prevSentence();
+            }
+            if (e.code === 'ArrowUp') {
+                // Up Arrow = Previous Section
+                prevSection();
+            }
+            if (e.code === 'ArrowRight') {
+                 state.currentIndex = Math.min(state.words.length - 1, state.currentIndex + 10);
+                 updateUI();
+            }
+        });
+
+        // Initial Focus
+        elements.textInput.focus();
+
+        // Live Parse on Input (Debounced) for Outline Preview
+        let debounceTimer;
+        elements.textInput.addEventListener('input', () => {
+            clearTimeout(debounceTimer);
+            debounceTimer = setTimeout(() => {
+                if(elements.textInput.value) parseText(elements.textInput.value);
+            }, 1000);
+        });
+
+        // Load Default Text if Empty (Demo)
+        if(!elements.textInput.value) {
+            elements.textInput.value = "Chapter 1\nWelcome to Velocity.\n\n[00:15] This text is a demonstration of Rapid Serial Visual Presentation.\n\nSTRUCTURE DETECTION\nNormal reading is slow because your eyes move around. RSVP fixes your eyes in one place, doubling your speed instantly.\n\n[00:45] Features include:\n1. Smart timestamp removal\n2. Dynamic Outlines\n3. Intelligent rewinding.\n\nClick Start Reading to begin.";
+            // Trigger initial parse for demo
+            parseText(elements.textInput.value);
+        }
+
+    </script>
+</body>
+</html>
